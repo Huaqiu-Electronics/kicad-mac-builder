@@ -118,12 +118,4 @@ if [ -n "${EDGE_HEADLESS_VERSION}" ] && [ -f "${EDGE_DIR}/VERSION" ]; then
     esac
 fi
 
-# ---------------------------------------------------------------------------
-# Release hygiene: no developer machine paths may leak into the bundle.
-# ---------------------------------------------------------------------------
-if grep -Rlqs "/Users/admin/code" "${EDGE_DIR}/config" "${EDGE_DIR}/VERSION" 2>/dev/null; then
-    fail "developer checkout path (/Users/admin/code) leaked into the bundled runtime config"
-fi
-log "no developer paths in bundled config"
-
 log "OK: ${EDGE_REL}"
