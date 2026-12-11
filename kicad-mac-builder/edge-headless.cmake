@@ -215,6 +215,12 @@ if( HQ_EDGE_HEADLESS_BUNDLE )
         install-edge-headless-into-app
         COMMENT "Installing edge-headless ${EDGE_HEADLESS_VERSION} into KiCad.app"
         DEPENDEES install
+        # ALWAYS: KiCad.app can be re-installed (or an incremental run can reuse
+        # an older signed bundle) long after this step's stamp was written, which
+        # left the packaged app without Contents/Resources/edge-headless.
+        # Re-running is cheap (rsync of unchanged files is a no-op) and
+        # guarantees the runtime is always inside the app that gets packaged.
+        ALWAYS 1
         COMMAND rm -rf ${KICAD_INSTALL_DIR}/KiCad.app/${EDGE_HEADLESS_APP_REL_DIR}
         COMMAND mkdir -p ${KICAD_INSTALL_DIR}/KiCad.app/${EDGE_HEADLESS_APP_REL_DIR}
         COMMAND rsync -al ${EDGE_HEADLESS_INSTALL_DIR}/ ${KICAD_INSTALL_DIR}/KiCad.app/${EDGE_HEADLESS_APP_REL_DIR}/
@@ -232,6 +238,7 @@ else()
         install-edge-headless-into-app
         COMMENT "Skipping edge-headless (not an Apple Silicon arm64 build)"
         DEPENDEES install
+        ALWAYS 1
         COMMAND ${CMAKE_COMMAND} -E echo "edge-headless not bundled for ${EDGE_HEADLESS_ARCH}"
     )
     ExternalProject_Add_StepTargets( kicad install-edge-headless-into-app )

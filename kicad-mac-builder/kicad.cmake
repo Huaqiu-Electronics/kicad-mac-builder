@@ -150,6 +150,9 @@ if(DEFINED REDISTRIBUTABLE)
             # edge-headless must already be inside the bundle: the application
             # signature has to cover the bundled executables.
             DEPENDEES fix-loading install-edge-headless-into-app
+            # install-edge-headless-into-app is ALWAYS, so the bundle contents can
+            # change on any run; re-seal the signature unconditionally.
+            ALWAYS 1
             # we can't modify KiCad.app after this without resigning
             COMMAND "${BIN_DIR}/apple.py" sign --certificate-id "${SIGNING_CERTIFICATE_ID}" ${HARDENED_RUNTIME_ARG} --entitlements "${BIN_DIR}/../signing/entitlements.plist" "${KICAD_INSTALL_DIR}/KiCad.app"
     )
@@ -163,6 +166,9 @@ else()
             # signature has to cover the bundled edge-headless executables.
             DEPENDEES install collect-licenses install-footprints-into-app install-symbols-into-app install-templates-into-app install-packages3d-into-app install-edge-headless-into-app # demos?
 
+            # install-edge-headless-into-app is ALWAYS, so the bundle contents can
+            # change on any run; re-seal the signature unconditionally.
+            ALWAYS 1
             # we can't modify KiCad.app after this without resigning
             COMMAND "${BIN_DIR}/apple.py" sign --certificate-id "${SIGNING_CERTIFICATE_ID}" ${HARDENED_RUNTIME_ARG} --entitlements "${BIN_DIR}/../signing/entitlements.plist" "${KICAD_INSTALL_DIR}/KiCad.app"
     )

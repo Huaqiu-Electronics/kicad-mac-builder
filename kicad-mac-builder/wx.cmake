@@ -58,29 +58,54 @@ ExternalProject_Add(
     GIT_REPOSITORY https://github.com/wxWidgets/Phoenix.git
     GIT_TAG 78938da1218483024b3a7acf55b5fb5513882916
     UPDATE_COMMAND      ""
-    PATCH_COMMAND       ""
+    PATCH_COMMAND       /usr/bin/python3 ${BIN_DIR}/patch-wxpython.py <SOURCE_DIR>
     CONFIGURE_COMMAND   ""
     BUILD_COMMAND WXWIN=${wxwidgets_SOURCE_DIR} MAC_OS_X_VERSION_MIN_REQUIRED=${MACOS_MIN_VERSION} ${PYTHON_INSTALL_DIR}/Python.framework/Versions/Current/bin/python3 build.py --use_syswx --prefix=${wxwidgets_INSTALL_DIR} touch etg --nodoc sip build_py
-    INSTALL_COMMAND MAC_OS_X_VERSION_MIN_REQUIRED=${MACOS_MIN_VERSION} ${PYTHON_INSTALL_DIR}/Python.framework/Versions/Current/bin/python3 build.py install_py --prefix=${wxwidgets_INSTALL_DIR} # --nodoc
+    INSTALL_COMMAND MAC_OS_X_VERSION_MIN_REQUIRED=${MACOS_MIN_VERSION} ${PYTHON_INSTALL_DIR}/Python.framework/Versions/Current/bin/python3 build.py install_py --nodoc --prefix=${wxwidgets_INSTALL_DIR}
     COMMAND rm -f ${PYTHON_INSTALL_DIR}/Python.framework/Versions/Current/lib/site-packages/wx/libwx*.dylib # TODO: see if this is still needed
 )
+
+# wxPython's `etg` step parses doxygen XML generated from the wxWidgets sources
+# (it produces sip/gen/*.sip, which are not checked in).  Upstream downloads a
+# pinned doxygen 1.8.8 from wxpython.org, which no longer resolves; use a
+# locally installed doxygen instead so the build works offline.
+option( KMB_WXPYTHON_DOCS "Generate wxPython etg input (needs doxygen)" ON )
+
+if( KMB_WXPYTHON_DOCS )
+find_program( KMB_DOXYGEN_EXECUTABLE doxygen HINTS /opt/homebrew/bin /usr/local/bin )
+if( NOT KMB_DOXYGEN_EXECUTABLE )
+    message( FATAL_ERROR "wxPython needs doxygen to generate its sip files.  Install it with 'brew install doxygen'." )
+endif()
+message( STATUS "wxpython: using doxygen from ${KMB_DOXYGEN_EXECUTABLE}" )
 
 ExternalProject_Add_Step(
     wxpython
     download_dox
-    COMMENT "Getting wxpython's desired Doxygen version"
+    COMMENT "Linking local doxygen for wxpython"
     DEPENDEES configure
     WORKING_DIRECTORY <SOURCE_DIR>
-    COMMAND MAC_OS_X_VERSION_MIN_REQUIRED=${MACOS_MIN_VERSION} ${PYTHON_INSTALL_DIR}/Python.framework/Versions/Current/bin/python3 -c "import build$<SEMICOLON> build.getDoxCmd()"
-    COMMAND bash -c "if [ ! -e bin/doxygen ]$<SEMICOLON> then cd bin$<SEMICOLON> ln -s <SOURCE_DIR>/bin/doxygen-*-darwin doxygen$<SEMICOLON> fi" # This isn't great, would love to improve this
+    COMMAND ${CMAKE_COMMAND} -E make_directory <SOURCE_DIR>/bin
+    COMMAND ${CMAKE_COMMAND} -E create_symlink ${KMB_DOXYGEN_EXECUTABLE} <SOURCE_DIR>/bin/doxygen
 )
 
 ExternalProject_Add_Step(
     wxpython
     prep_dox
-    COMMENT "Generating wxwidgets XML with doyxgen"
+    COMMENT "Generating wxwidgets XML with doxygen"
     DEPENDEES download_dox
     DEPENDERS build
     WORKING_DIRECTORY ${wxwidgets_SOURCE_DIR}/docs/doxygen
-    COMMAND DOXYGEN=<SOURCE_DIR>/bin/doxygen ./regen.sh xml
+    COMMAND WX_SKIP_DOXYGEN_VERSION_CHECK=1 DOXYGEN=<SOURCE_DIR>/bin/doxygen ./regen.sh xml
+)
+endif()
+
+# wxPython's own build.py wants bin/waf-<ver> and fetches it from wxpython.org,
+# which no longer serves it.  Keep a local copy so the build works offline.
+ExternalProject_Add_Step(
+    wxpython
+    ensure_waf
+    COMMENT "Ensuring local waf for wxPython"
+    DEPENDEES patch
+    DEPENDERS configure
+    COMMAND ${BIN_DIR}/fetch-waf.sh <SOURCE_DIR>
 )

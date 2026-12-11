@@ -208,35 +208,67 @@ if [[ "$DRY_RUN" == "1" ]]; then
     exit 0
 fi
 
+# Force the packaging ExternalProject to actually re-run.  Its install step is
+# stamp-cached, so on a second run make considers it up-to-date and no new DMG
+# is produced (the previous one was already renamed out of build/dmg).
+PKG_STAMP="build/${TARGET}/src/${TARGET}-stamp"
+if [[ -d "$PKG_STAMP" ]]; then
+    echo "Forcing re-package: removing $PKG_STAMP"
+    rm -rf "$PKG_STAMP"
+fi
+
 CFLAGS="-I${BREW_PREFIX}/include" \
 CXXFLAGS="-I${BREW_PREFIX}/include" \
 WX_SKIP_DOXYGEN_VERSION_CHECK=1 \
 "${BUILD_CMD[@]}"
 
-# --- rename DMG to release asset name (as kicad-package.yml does) -----------
-SRC="$(find build/dmg -name 'kicad-unified-*.dmg' 2>/dev/null | head -n1)"
-if [[ -z "$SRC" ]]; then
-    echo "ERROR: no kicad-unified-*.dmg found in build/dmg/" >&2
+# --- locate the DMG (fresh kicad-unified-*.dmg, or an already-renamed one) ---
+DST="build/dmg/kicad-${RELEASE_NAME}.dmg"
+SRC="$(ls -t build/dmg/kicad-unified-*.dmg 2>/dev/null | head -n1 || true)"
+
+if [[ -n "$SRC" ]]; then
+    echo "Renaming:"
+    echo "  $SRC"
+    echo "  -> $DST"
+    rm -f "$DST"
+    mv "$SRC" "$DST"
+elif [[ -f "$DST" ]]; then
+    echo "NOTE: no fresh kicad-unified-*.dmg was produced; reusing existing"
+    echo "      $DST ($(date -r "$DST" '+%Y-%m-%d %H:%M'))"
+else
+    echo "ERROR: no DMG found in build/dmg/ (neither kicad-unified-*.dmg nor kicad-${RELEASE_NAME}.dmg)" >&2
     ls -la build/dmg/ 2>/dev/null || true
     exit 1
 fi
-DST="build/dmg/kicad-${RELEASE_NAME}.dmg"
-echo "Renaming:"
-echo "  $SRC"
-echo "  -> $DST"
-mv "$SRC" "$DST"
 
-# --- verify the packaged binary is arm64 (mirrors kicad-package.yml) --------
+# --- verify the packaged app: arm64 binary AND bundled edge-headless ---------
 MNT="$(mktemp -d /tmp/kicad-local-dmg.XXXXXX)"
 hdiutil attach "$DST" -mountpoint "$MNT" -nobrowse -readonly -noautoopen >/dev/null
-BIN="$(find "$MNT" -path '*/MacOS/kicad' -type f | head -n1)"
+
+BIN="$(find "$MNT" -path '*/Contents/MacOS/kicad' -type f | head -n1)"
 if [[ -n "$BIN" ]]; then
     echo "file output for $BIN:"
     file "$BIN"
 else
-    echo "Note: kicad binary not found inside DMG to inspect."
+    echo "WARNING: kicad binary not found inside DMG to inspect."
 fi
+
+# edge-headless is mandatory in this distribution: fail loudly instead of
+# shipping a runtime-less bundle.
+EH_NODE="$(find "$MNT" -path '*/Contents/Resources/edge-headless/bin/node' -type f | head -n1)"
+if [[ -z "$EH_NODE" ]]; then
+    hdiutil detach "$(hdiutil info | grep -A1 "$MNT" | grep '^/dev/' | awk '{print $1}')" -force >/dev/null 2>&1 || true
+    echo "ERROR: edge-headless is NOT inside the packaged app" >&2
+    echo "       expected: KiCad.app/Contents/Resources/edge-headless/bin/node" >&2
+    echo "       DMG: $DST" >&2
+    exit 1
+fi
+echo "edge-headless bundled:"
+echo "  $EH_NODE"
+file "$EH_NODE"
+
 hdiutil detach "$(hdiutil info | grep -A1 "$MNT" | grep '^/dev/' | awk '{print $1}')" -force >/dev/null 2>&1 || true
+rmdir "$MNT" 2>/dev/null || true
 
 echo
 echo "Done. Installer: $DST"
